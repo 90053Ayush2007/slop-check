@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,8 @@ function run(cwd, args, env = {}) {
 }
 
 test('--version prints the package version', () => {
-  assert.equal(run(tmpdir(), ['--version']).stdout.trim(), '1.0.0');
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(run(tmpdir(), ['--version']).stdout.trim(), version);
 });
 
 test('--help lists every flag', () => {
