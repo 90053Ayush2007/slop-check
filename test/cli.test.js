@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -98,4 +98,17 @@ test('config warnings go to stderr', () => {
   const { stderr, code } = run(dir, []);
   assert.equal(code, 0);
   assert.match(stderr, /slop-check: warning: unknown rule "nope"/);
+});
+
+test('an unexpected crash exits 2 and still prints its stack trace', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slop-check-crash-'));
+  cpSync(fileURLToPath(new URL('../bin', import.meta.url)), join(dir, 'bin'), { recursive: true });
+  cpSync(fileURLToPath(new URL('../src', import.meta.url)), join(dir, 'src'), { recursive: true });
+  const result = spawnSync(process.execPath, [join(dir, 'bin', 'slop-check.js'), '--version'], {
+    cwd: dir,
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /ENOENT/);
+  assert.match(result.stderr, /at readVersion/);
 });
