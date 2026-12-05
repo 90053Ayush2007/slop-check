@@ -135,7 +135,8 @@ async function upsertComment(env, inputs, prNumber, body, fetchFn) {
   while (page) {
     const url = new URL(page);
     const allowed = new URL(commentsUrl);
-    if (url.origin !== allowed.origin || url.pathname !== allowed.pathname ||
+    // GitHub's next links name the repository by id: /repositories/<id>/issues/<n>/comments.
+    if (url.origin !== allowed.origin || !url.pathname.endsWith(`/issues/${prNumber}/comments`) ||
         url.username || url.password || visited.has(url.href) || visited.size >= 1000) {
       throw new Error('Invalid or repeated comment pagination link');
     }
@@ -146,7 +147,9 @@ async function upsertComment(env, inputs, prNumber, body, fetchFn) {
     }
     const comments = await list.json();
     existing = comments.find((comment) => typeof comment.body === 'string' && comment.body.startsWith(MARKER));
-    if (existing) break;
+    if (existing) {
+      break;
+    }
     const link = list.headers?.get('link') || '';
     const next = link.split(',').map((part) => /^\s*<([^>]+)>;\s*rel="next"\s*$/.exec(part)).find(Boolean);
     page = next ? new URL(next[1], url).href : null;
