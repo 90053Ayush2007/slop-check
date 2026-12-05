@@ -139,9 +139,12 @@ function main() {
 try {
   process.exitCode = main();
 } catch (error) {
-  if (!(error instanceof SlopCheckError)) {
-    throw error;
+  if (error instanceof SlopCheckError) {
+    process.stderr.write(`slop-check: ${error.message}\n`);
+  } else {
+    // A crash is a bug in slop-check, so keep the stack trace. It still
+    // exits 2, because exit 1 means the score was above --max-score.
+    process.stderr.write(`${error.stack ?? error}\n`);
   }
-  process.stderr.write(`slop-check: ${error.message}\n`);
   process.exitCode = 2;
 }
