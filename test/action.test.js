@@ -9,6 +9,7 @@ import { formatAnnotations, runAction } from '../src/action.js';
 import { commitFile, git, makeDirtyBranch } from './helpers.js';
 
 const MARKER = '<!-- slop-check -->';
+const BOT = { login: 'github-actions[bot]', type: 'Bot' };
 
 function setup({ eventName = 'pull_request', event, inputs = {} } = {}) {
   const repo = makeDirtyBranch();
@@ -77,11 +78,57 @@ test('creates a marked comment when none exists', async () => {
 
 test('updates the existing marked comment', async () => {
   const { repo, env } = setup();
-  const { calls, fetchFn } = fakeFetch([{ status: 200, json: [{ id: 42, body: `${MARKER}\nold` }] }, { status: 200, json: {} }]);
+  const { calls, fetchFn } = fakeFetch([{ status: 200, json: [{ id: 42, body: `${MARKER}\nold`, user: BOT }] }, { status: 200, json: {} }]);
   await quietly(() => runAction({ env, fetchFn, cwd: repo }));
   assert.deepEqual(calls.map((call) => [call.method, call.url]), [
     ['GET', 'https://api.github.test/repos/someone/app/issues/7/comments?per_page=100'],
     ['PATCH', 'https://api.github.test/repos/someone/app/issues/comments/42'],
+  ]);
+});
+
+const human = { id: 41, body: `${MARKER}\nquoted`, user: { login: 'reviewer', type: 'User' } };
+const commentsPath = '/repos/someone/app/issues/7/comments';
+
+async function commentRequests(responses) {
+  const { repo, env } = setup();
+  const { calls, fetchFn } = fakeFetch(responses);
+  await quietly(() => runAction({ env, fetchFn, cwd: repo }));
+  return calls.map(({ method, url }) => `${method} ${url.replace(env.GITHUB_API_URL, '')}`);
+}
+
+test('never edits a marked comment written by a user', async () => {
+  const requests = await commentRequests([
+    { status: 200, json: [human] },
+    { status: 403, json: { message: 'Resource not accessible by integration' } },
+    { status: 201, json: {} },
+  ]);
+  assert.deepEqual(requests, [`GET ${commentsPath}?per_page=100`, 'GET /user', `POST ${commentsPath}`]);
+});
+
+test('skips a marked user comment and updates the bot comment after it', async () => {
+  const requests = await commentRequests([
+    { status: 200, json: [human, { ...human, id: 43 }, { id: 42, body: `${MARKER}\nold`, user: BOT }] },
+    { status: 403, json: {} },
+    { status: 200, json: {} },
+  ]);
+  assert.deepEqual(requests, [
+    `GET ${commentsPath}?per_page=100`,
+    'GET /user',
+    'PATCH /repos/someone/app/issues/comments/42',
+  ]);
+});
+
+test('with a personal token, updates the marked comment its owner wrote', async () => {
+  const own = { id: 42, body: `${MARKER}\nold`, user: { login: 'maintainer', type: 'User' } };
+  const requests = await commentRequests([
+    { status: 200, json: [human, own] },
+    { status: 200, json: { login: 'maintainer', type: 'User' } },
+    { status: 200, json: {} },
+  ]);
+  assert.deepEqual(requests, [
+    `GET ${commentsPath}?per_page=100`,
+    'GET /user',
+    'PATCH /repos/someone/app/issues/comments/42',
   ]);
 });
 
@@ -218,7 +265,7 @@ for (const scenario of ['found', 'missing', 'rate limited', 'foreign host', 'cyc
     const responses = [
       { status: 200, json: [{ id: 1, body: 'unrelated' }], link: `<${next}>; rel="next"` },
       { status: scenario === 'rate limited' ? 429 : 200,
-        json: ['found', 'repository id path'].includes(scenario) ? [{ id: 42, body: `${MARKER} old` }] : [],
+        json: ['found', 'repository id path'].includes(scenario) ? [{ id: 42, body: `${MARKER} old`, user: BOT }] : [],
         link: scenario === 'cycle' ? `<${first}>; rel="next"` : null },
       { status: 200, json: {} },
     ];
