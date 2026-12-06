@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,8 +7,14 @@ export function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-export function makeRepo() {
-  const dir = mkdtempSync(join(tmpdir(), 'slop-check-test-'));
+export function makeTempDir(t, prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+export function makeRepo(t) {
+  const dir = makeTempDir(t, 'slop-check-test-');
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'config', 'user.name', 'Test');
   git(dir, 'config', 'user.email', 'test@example.com');
@@ -26,8 +32,8 @@ export function commitFile(dir, path, content, message = 'feat: change') {
 }
 
 // A repo on branch `feature` with one high finding (empty catch) in 3 lines.
-export function makeDirtyBranch() {
-  const dir = makeRepo();
+export function makeDirtyBranch(t) {
+  const dir = makeRepo(t);
   git(dir, 'checkout', '-q', '-b', 'feature');
   commitFile(dir, 'b.js', 'try {\n  run();\n} catch (e) {}\n');
   return dir;

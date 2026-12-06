@@ -1,19 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatAnnotations, runAction } from '../src/action.js';
-import { commitFile, git, makeDirtyBranch } from './helpers.js';
+import { commitFile, git, makeDirtyBranch, makeTempDir } from './helpers.js';
 
 const MARKER = '<!-- slop-check -->';
 const BOT = { login: 'github-actions[bot]', type: 'Bot' };
 
-function setup({ eventName = 'pull_request', event, inputs = {} } = {}) {
-  const repo = makeDirtyBranch();
-  const temp = mkdtempSync(join(tmpdir(), 'slop-check-action-'));
+function setup(t, { eventName = 'pull_request', event, inputs = {} } = {}) {
+  const repo = makeDirtyBranch(t);
+  const temp = makeTempDir(t, 'slop-check-action-');
   const baseSha = git(repo, 'rev-parse', 'main').trim();
   const eventPath = join(temp, 'event.json');
   writeFileSync(eventPath, JSON.stringify(event || { pull_request: { number: 7, base: { sha: baseSha } } }));
@@ -53,8 +52,8 @@ function quietly(fn) {
   });
 }
 
-test('pull_request uses the PR base sha and writes summary and output', async () => {
-  const { repo, env, baseSha } = setup();
+test('pull_request uses the PR base sha and writes summary and output', async (t) => {
+  const { repo, env, baseSha } = setup(t);
   const { fetchFn } = fakeFetch([{ status: 200, json: [] }, { status: 201, json: {} }]);
   const result = await quietly(() => runAction({ env, fetchFn, cwd: repo }));
   assert.deepEqual(result, { score: 25, failed: false });
@@ -65,8 +64,8 @@ test('pull_request uses the PR base sha and writes summary and output', async ()
   assert.equal(readFileSync(env.GITHUB_OUTPUT, 'utf8'), 'score=25\n');
 });
 
-test('creates a marked comment when none exists', async () => {
-  const { repo, env } = setup();
+test('creates a marked comment when none exists', async (t) => {
+  const { repo, env } = setup(t);
   const { calls, fetchFn } = fakeFetch([{ status: 200, json: [{ id: 1, body: 'hello' }] }, { status: 201, json: {} }]);
   await quietly(() => runAction({ env, fetchFn, cwd: repo }));
   assert.deepEqual(calls.map((call) => [call.method, call.url]), [
@@ -76,8 +75,8 @@ test('creates a marked comment when none exists', async () => {
   assert.ok(calls[1].body.body.startsWith(MARKER));
 });
 
-test('updates the existing marked comment', async () => {
-  const { repo, env } = setup();
+test('updates the existing marked comment', async (t) => {
+  const { repo, env } = setup(t);
   const { calls, fetchFn } = fakeFetch([{ status: 200, json: [{ id: 42, body: `${MARKER}\nold`, user: BOT }] }, { status: 200, json: {} }]);
   await quietly(() => runAction({ env, fetchFn, cwd: repo }));
   assert.deepEqual(calls.map((call) => [call.method, call.url]), [
@@ -89,15 +88,15 @@ test('updates the existing marked comment', async () => {
 const human = { id: 41, body: `${MARKER}\nquoted`, user: { login: 'reviewer', type: 'User' } };
 const commentsPath = '/repos/someone/app/issues/7/comments';
 
-async function commentRequests(responses) {
-  const { repo, env } = setup();
+async function commentRequests(t, responses) {
+  const { repo, env } = setup(t);
   const { calls, fetchFn } = fakeFetch(responses);
   await quietly(() => runAction({ env, fetchFn, cwd: repo }));
   return calls.map(({ method, url }) => `${method} ${url.replace(env.GITHUB_API_URL, '')}`);
 }
 
-test('never edits a marked comment written by a user', async () => {
-  const requests = await commentRequests([
+test('never edits a marked comment written by a user', async (t) => {
+  const requests = await commentRequests(t, [
     { status: 200, json: [human] },
     { status: 403, json: { message: 'Resource not accessible by integration' } },
     { status: 201, json: {} },
@@ -105,8 +104,8 @@ test('never edits a marked comment written by a user', async () => {
   assert.deepEqual(requests, [`GET ${commentsPath}?per_page=100`, 'GET /user', `POST ${commentsPath}`]);
 });
 
-test('skips a marked user comment and updates the bot comment after it', async () => {
-  const requests = await commentRequests([
+test('skips a marked user comment and updates the bot comment after it', async (t) => {
+  const requests = await commentRequests(t, [
     { status: 200, json: [human, { ...human, id: 43 }, { id: 42, body: `${MARKER}\nold`, user: BOT }] },
     { status: 403, json: {} },
     { status: 200, json: {} },
@@ -118,9 +117,9 @@ test('skips a marked user comment and updates the bot comment after it', async (
   ]);
 });
 
-test('with a personal token, updates the marked comment its owner wrote', async () => {
+test('with a personal token, updates the marked comment its owner wrote', async (t) => {
   const own = { id: 42, body: `${MARKER}\nold`, user: { login: 'maintainer', type: 'User' } };
-  const requests = await commentRequests([
+  const requests = await commentRequests(t, [
     { status: 200, json: [human, own] },
     { status: 200, json: { login: 'maintainer', type: 'User' } },
     { status: 200, json: {} },
@@ -132,8 +131,8 @@ test('with a personal token, updates the marked comment its owner wrote', async 
   ]);
 });
 
-test('a 403 on the comment warns and does not fail', async () => {
-  const { repo, env } = setup();
+test('a 403 on the comment warns and does not fail', async (t) => {
+  const { repo, env } = setup(t);
   const { fetchFn } = fakeFetch([{ status: 200, json: [] }, { status: 403, json: { message: 'Resource not accessible by integration' } }]);
   const lines = [];
   const write = process.stdout.write;
@@ -147,8 +146,8 @@ test('a 403 on the comment warns and does not fail', async () => {
   assert.ok(lines.join('').includes('::warning::'));
 });
 
-test('a timed-out comment request warns and keeps the summary', async () => {
-  const { repo, env } = setup();
+test('a timed-out comment request warns and keeps the summary', async (t) => {
+  const { repo, env } = setup(t);
   const fetchFn = async () => { throw new DOMException('Request timed out', 'AbortError'); };
   const { output, result } = await captureStdout(() => runAction({ env, fetchFn, cwd: repo }));
   assert.equal(result.failed, false);
@@ -156,30 +155,30 @@ test('a timed-out comment request warns and keeps the summary', async () => {
   assert.match(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), /Slop score: 25/);
 });
 
-test('comment: false makes no requests', async () => {
-  const { repo, env } = setup({ inputs: { INPUT_COMMENT: 'false' } });
+test('comment: false makes no requests', async (t) => {
+  const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
   const { calls, fetchFn } = fakeFetch([]);
   await quietly(() => runAction({ env, fetchFn, cwd: repo }));
   assert.equal(calls.length, 0);
 });
 
-test('a score above max-score fails', async () => {
-  const { repo, env } = setup({ inputs: { 'INPUT_MAX-SCORE': '10', INPUT_COMMENT: 'false' } });
+test('a score above max-score fails', async (t) => {
+  const { repo, env } = setup(t, { inputs: { 'INPUT_MAX-SCORE': '10', INPUT_COMMENT: 'false' } });
   const result = await quietly(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
   assert.deepEqual(result, { score: 25, failed: true });
 });
 
-test('push with an all-zero before falls back to the default base', async () => {
+test('push with an all-zero before falls back to the default base', async (t) => {
   const event = { before: '0'.repeat(40), after: 'x' };
-  const { repo, env } = setup({ eventName: 'push', event, inputs: { INPUT_COMMENT: 'false' } });
+  const { repo, env } = setup(t, { eventName: 'push', event, inputs: { INPUT_COMMENT: 'false' } });
   const result = await quietly(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
   assert.equal(result.score, 25);
   assert.match(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), /changes since main/);
 });
 
-test('a missing base commit fails with a clear error', async () => {
+test('a missing base commit fails with a clear error', async (t) => {
   const event = { pull_request: { number: 7, base: { sha: 'deadbeef'.repeat(5) } } };
-  const { repo, env } = setup({ event, inputs: { INPUT_COMMENT: 'false' } });
+  const { repo, env } = setup(t, { event, inputs: { INPUT_COMMENT: 'false' } });
   const lines = [];
   const write = process.stdout.write;
   process.stdout.write = (text) => lines.push(String(text));
@@ -193,8 +192,8 @@ test('a missing base commit fails with a clear error', async () => {
   assert.match(lines.join(''), /::error::.*fetch-depth: 0/);
 });
 
-test('an invalid max-score fails with a clear error', async () => {
-  const { repo, env } = setup({ inputs: { 'INPUT_MAX-SCORE': 'high', INPUT_COMMENT: 'false' } });
+test('an invalid max-score fails with a clear error', async (t) => {
+  const { repo, env } = setup(t, { inputs: { 'INPUT_MAX-SCORE': 'high', INPUT_COMMENT: 'false' } });
   const lines = [];
   const write = process.stdout.write;
   process.stdout.write = (text) => lines.push(String(text));
@@ -217,23 +216,23 @@ function captureStdout(fn) {
   }).then((result) => ({ result, output: lines.join('') }));
 }
 
-test('maxScore from .slopcheckrc.json is used when the input is empty', async () => {
-  const { repo, env } = setup({ inputs: { INPUT_COMMENT: 'false' } });
+test('maxScore from .slopcheckrc.json is used when the input is empty', async (t) => {
+  const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
   commitFile(repo, '.slopcheckrc.json', '{ "maxScore": 10, "rules": { "nope": "off" } }');
   const { result, output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
   assert.equal(result.failed, true);
   assert.match(output, /::warning::slop-check: unknown rule "nope"/);
 });
 
-test('push after a force push falls back to the default base', async () => {
+test('push after a force push falls back to the default base', async (t) => {
   const event = { before: 'deadbeef'.repeat(5), after: 'x' };
-  const { repo, env } = setup({ eventName: 'push', event, inputs: { INPUT_COMMENT: 'false' } });
+  const { repo, env } = setup(t, { eventName: 'push', event, inputs: { INPUT_COMMENT: 'false' } });
   const { result } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
   assert.deepEqual(result, { score: 25, failed: false });
 });
 
-test('file names cannot run workflow commands in the log', async () => {
-  const { repo, env } = setup({ inputs: { INPUT_COMMENT: 'false' } });
+test('file names cannot run workflow commands in the log', async (t) => {
+  const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
   commitFile(repo, '::error::x.js', 'debugger;\n');
   const { output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
   const stop = /^::stop-commands::(\S+)$/m.exec(output);
@@ -242,19 +241,19 @@ test('file names cannot run workflow commands in the log', async () => {
   assert.ok(output.indexOf('::error::x.js') > stop.index && output.indexOf('::error::x.js') < resume);
 });
 
-test('a file name with backticks cannot close the report code block', async () => {
-  const { repo, env } = setup({ inputs: { INPUT_COMMENT: 'false' } });
+test('a file name with backticks cannot close the report code block', async (t) => {
+  const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
   commitFile(repo, 'a```b.js', 'debugger;\n');
   await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
   const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
   assert.match(summary, /^````+text$/m);
 });
 
-test('the action entry runs even when its path goes through a symlink', () => {
-  const { repo, env } = setup({ inputs: { INPUT_COMMENT: 'false' } });
+test('the action entry runs even when its path goes through a symlink', (t) => {
+  const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
   const root = fileURLToPath(new URL('..', import.meta.url));
   const main = /^\s*main:\s*(\S+)/m.exec(readFileSync(join(root, 'action.yml'), 'utf8'))[1];
-  const linkDir = mkdtempSync(join(tmpdir(), 'slop-check-link-'));
+  const linkDir = makeTempDir(t, 'slop-check-link-');
   symlinkSync(root, join(linkDir, 'action'));
   spawnSync(process.execPath, [join(linkDir, 'action', main)], {
     env: { ...process.env, ...env, GITHUB_WORKSPACE: repo },
@@ -264,8 +263,8 @@ test('the action entry runs even when its path goes through a symlink', () => {
 });
 
 for (const scenario of ['found', 'missing', 'rate limited', 'foreign host', 'cycle', 'repository id path']) {
-  test(`paginated comments: ${scenario}`, async () => {
-    const { repo, env } = setup();
+  test(`paginated comments: ${scenario}`, async (t) => {
+    const { repo, env } = setup(t);
     const first = `${env.GITHUB_API_URL}/repos/someone/app/issues/7/comments?per_page=100`;
     const second = scenario === 'repository id path'
       ? `${env.GITHUB_API_URL}/repositories/123456/issues/7/comments?per_page=100&page=2`
@@ -290,20 +289,20 @@ for (const scenario of ['found', 'missing', 'rate limited', 'foreign host', 'cyc
   });
 }
 
-test('prints inline warning annotations for file findings by default', async () => {
-  const { repo, env } = setup({ inputs: { INPUT_COMMENT: 'false' } });
+test('prints inline warning annotations for file findings by default', async (t) => {
+  const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
   const { output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
   assert.match(output, /^::warning file=b\.js,line=3,title=empty-catch::.+$/m);
 });
 
-test('annotations: false suppresses inline annotations', async () => {
-  const { repo, env } = setup({ inputs: { INPUT_COMMENT: 'false', INPUT_ANNOTATIONS: 'false' } });
+test('annotations: false suppresses inline annotations', async (t) => {
+  const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false', INPUT_ANNOTATIONS: 'false' } });
   const { output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
   assert.doesNotMatch(output, /^::warning file=/m);
 });
 
-test('skips commit-message findings when printing annotations', async () => {
-  const { repo, env } = setup({ inputs: { INPUT_COMMENT: 'false' } });
+test('skips commit-message findings when printing annotations', async (t) => {
+  const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
   commitFile(repo, 'clean2.js', 'const ok = 2;\n', 'feat: supercharge everything');
   const { output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
   const annotations = output.match(/^::warning file=.*$/gm) || [];
@@ -311,8 +310,8 @@ test('skips commit-message findings when printing annotations', async () => {
   assert.match(annotations[0], /^::warning file=b\.js,line=3,title=empty-catch::/);
 });
 
-test('caps annotations at 10 and prints highest-weight findings first', async () => {
-  const { repo, env } = setup({ inputs: { INPUT_COMMENT: 'false' } });
+test('caps annotations at 10 and prints highest-weight findings first', async (t) => {
+  const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
   const lines = [
     '// get alpha',
     'function getAlpha() {}',
@@ -348,8 +347,8 @@ test('caps annotations at 10 and prints highest-weight findings first', async ()
   assert.match(annotations[9], /file=many\.js,line=3,title=restating-comment::/);
 });
 
-test('escapes commas and percent signs in file paths for annotations', async () => {
-  const { repo, env } = setup({ inputs: { INPUT_COMMENT: 'false' } });
+test('escapes commas and percent signs in file paths for annotations', async (t) => {
+  const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
   commitFile(repo, 'a,b%c.js', 'debugger;\n');
   const { output } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
   assert.match(output, /^::warning file=a%2Cb%25c\.js,line=1,title=debug-leftover::/m);
@@ -371,8 +370,8 @@ test('formatAnnotations escapes workflow command characters and skips non-file f
   ]);
 });
 
-test('the token login request also has a timeout', async () => {
-  const { repo, env } = setup();
+test('the token login request also has a timeout', async (t) => {
+  const { repo, env } = setup(t);
   const { calls, fetchFn } = fakeFetch([
     { status: 200, json: [human] },
     { status: 403, json: {} },
