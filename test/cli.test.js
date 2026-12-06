@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeDirtyBranch, makeTempDir } from './helpers.js';
+import { commitFile, makeDirtyBranch, makeRepo, makeTempDir } from './helpers.js';
 
 const BIN = fileURLToPath(new URL('../bin/slop-check.js', import.meta.url));
 
@@ -26,7 +26,7 @@ test('--version prints the package version', () => {
 test('--help lists every flag', () => {
   const { stdout, code } = run(tmpdir(), ['--help']);
   assert.equal(code, 0);
-  for (const flag of ['--staged', '--all', '--json', '--badge', '--max-score', '--list-rules', '--no-color', '--help', '--version']) {
+  for (const flag of ['--staged', '--all', '--json', '--badge', '--max-score', '--ignore', '--list-rules', '--no-color', '--help', '--version']) {
     assert.ok(stdout.includes(flag), flag);
   }
 });
@@ -106,6 +106,22 @@ test('config warnings go to stderr', (t) => {
   const { stderr, code } = run(dir, []);
   assert.equal(code, 0);
   assert.match(stderr, /slop-check: warning: unknown rule "nope"/);
+});
+
+test('--ignore skips matching paths in addition to config ignore', (t) => {
+  const dir = makeRepo(t);
+  const sloppy = 'try {\n  run();\n} catch (e) {}\n';
+  mkdirSync(join(dir, 'vendor'), { recursive: true });
+  commitFile(dir, 'vendor/a.js', sloppy);
+  commitFile(dir, 'api.pb.go', 'if err != nil {}\n');
+  commitFile(dir, 'cfg.js', sloppy);
+  commitFile(dir, 'keep.js', sloppy);
+  writeFileSync(join(dir, '.slopcheckrc.json'), '{ "ignore": ["cfg.js"] }');
+
+  const { code, stdout } = run(dir, ['--all', '--json', '--ignore', 'vendor/**', '--ignore', '**/*.pb.go']);
+  assert.equal(code, 0);
+  const parsed = JSON.parse(stdout);
+  assert.deepEqual(parsed.findings.map((f) => f.file), ['keep.js']);
 });
 
 test('an unexpected crash exits 2 and still prints its stack trace', (t) => {

@@ -208,6 +208,7 @@ slop-check [base]          check the current branch against base
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
   --max-score <n>          exit 1 if the score is above n
+  --ignore <glob>          skip paths matching glob (repeatable)
   --list-rules             print every rule with its weight and status
   --no-color               plain output (NO_COLOR is also respected)
   -h, --help               show help

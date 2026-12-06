@@ -21,6 +21,7 @@ Options:
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
   --max-score <n>          exit 1 if the score is above n
+  --ignore <glob>          skip paths matching glob (repeatable)
   --list-rules             print every rule with its weight and status
   --no-color               plain output (NO_COLOR is also respected)
   -h, --help               show this help
@@ -33,6 +34,7 @@ const OPTIONS = {
   json: { type: 'boolean' },
   badge: { type: 'boolean' },
   'max-score': { type: 'string' },
+  ignore: { type: 'string', multiple: true },
   'list-rules': { type: 'boolean' },
   'no-color': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
@@ -116,6 +118,9 @@ function main() {
   const config = loadConfig(findRepoRoot(process.cwd()));
   for (const warning of config.warnings) {
     process.stderr.write(`slop-check: warning: ${warning}\n`);
+  }
+  if (flags.ignore) {
+    config.ignore = [...config.ignore, ...flags.ignore];
   }
 
   let mode = 'branch';
