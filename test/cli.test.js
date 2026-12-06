@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeDirtyBranch } from './helpers.js';
+import { makeDirtyBranch, makeTempDir } from './helpers.js';
 
 const BIN = fileURLToPath(new URL('../bin/slop-check.js', import.meta.url));
 
@@ -39,37 +39,37 @@ test('--list-rules lists all 14 rules with weight and status', () => {
   assert.match(stdout, /ai-attribution\s+high\s+off/);
 });
 
-test('a dirty branch prints the score and exits 0', () => {
-  const { stdout, code } = run(makeDirtyBranch(), []);
+test('a dirty branch prints the score and exits 0', (t) => {
+  const { stdout, code } = run(makeDirtyBranch(t), []);
   assert.equal(code, 0);
   assert.match(stdout, /Slop score: 25\/100/);
 });
 
-test('--max-score fails when the score is above it', () => {
-  assert.equal(run(makeDirtyBranch(), ['--max-score', '0']).code, 1);
-  assert.equal(run(makeDirtyBranch(), ['--max-score', '25']).code, 0);
+test('--max-score fails when the score is above it', (t) => {
+  assert.equal(run(makeDirtyBranch(t), ['--max-score', '0']).code, 1);
+  assert.equal(run(makeDirtyBranch(t), ['--max-score', '25']).code, 0);
 });
 
-test('--json prints parseable JSON', () => {
-  const parsed = JSON.parse(run(makeDirtyBranch(), ['--json']).stdout);
+test('--json prints parseable JSON', (t) => {
+  const parsed = JSON.parse(run(makeDirtyBranch(t), ['--json']).stdout);
   assert.equal(parsed.score, 25);
   assert.equal(parsed.findings[0].rule, 'empty-catch');
 });
 
-test('--badge prints only the badge', () => {
+test('--badge prints only the badge', (t) => {
   assert.equal(
-    run(makeDirtyBranch(), ['--badge']).stdout,
+    run(makeDirtyBranch(t), ['--badge']).stdout,
     '[![slop score](https://img.shields.io/badge/slop_score-25-yellow)](https://github.com/tisankanj/slop-check)\n',
   );
 });
 
-test('NO_COLOR and --no-color turn colour off', () => {
-  assert.ok(!run(makeDirtyBranch(), [], { NO_COLOR: '1' }).stdout.includes('\x1b['));
-  assert.ok(!run(makeDirtyBranch(), ['--no-color']).stdout.includes('\x1b['));
+test('NO_COLOR and --no-color turn colour off', (t) => {
+  assert.ok(!run(makeDirtyBranch(t), [], { NO_COLOR: '1' }).stdout.includes('\x1b['));
+  assert.ok(!run(makeDirtyBranch(t), ['--no-color']).stdout.includes('\x1b['));
 });
 
-test('outside a git repo it exits 2 with one line', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'slop-check-cli-'));
+test('outside a git repo it exits 2 with one line', (t) => {
+  const dir = makeTempDir(t, 'slop-check-cli-');
   const { code, stderr } = run(dir, []);
   assert.equal(code, 2);
   assert.equal(stderr, 'slop-check: not inside a git repository\n');
@@ -81,35 +81,35 @@ test('an unknown flag exits 2', () => {
   assert.match(stderr, /^slop-check: /);
 });
 
-test('--staged and --all together exit 2', () => {
-  assert.equal(run(makeDirtyBranch(), ['--staged', '--all']).code, 2);
+test('--staged and --all together exit 2', (t) => {
+  assert.equal(run(makeDirtyBranch(t), ['--staged', '--all']).code, 2);
 });
 
-test('--staged or --all with a base argument exit 2', () => {
+test('--staged or --all with a base argument exit 2', (t) => {
   for (const flag of ['--staged', '--all']) {
-    const { code, stderr } = run(makeDirtyBranch(), [flag, 'develop']);
+    const { code, stderr } = run(makeDirtyBranch(t), [flag, 'develop']);
     assert.equal(code, 2);
     assert.equal(stderr, 'slop-check: a base only works without --staged or --all\n');
   }
 });
 
-test('maxScore from config is used and the flag wins', () => {
-  const dir = makeDirtyBranch();
+test('maxScore from config is used and the flag wins', (t) => {
+  const dir = makeDirtyBranch(t);
   writeFileSync(join(dir, '.slopcheckrc.json'), '{ "maxScore": 10 }');
   assert.equal(run(dir, []).code, 1);
   assert.equal(run(dir, ['--max-score', '50']).code, 0);
 });
 
-test('config warnings go to stderr', () => {
-  const dir = makeDirtyBranch();
+test('config warnings go to stderr', (t) => {
+  const dir = makeDirtyBranch(t);
   writeFileSync(join(dir, '.slopcheckrc.json'), '{ "rules": { "nope": "off" } }');
   const { stderr, code } = run(dir, []);
   assert.equal(code, 0);
   assert.match(stderr, /slop-check: warning: unknown rule "nope"/);
 });
 
-test('an unexpected crash exits 2 and still prints its stack trace', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'slop-check-crash-'));
+test('an unexpected crash exits 2 and still prints its stack trace', (t) => {
+  const dir = makeTempDir(t, 'slop-check-crash-');
   cpSync(fileURLToPath(new URL('../bin', import.meta.url)), join(dir, 'bin'), { recursive: true });
   cpSync(fileURLToPath(new URL('../src', import.meta.url)), join(dir, 'src'), { recursive: true });
   const result = spawnSync(process.execPath, [join(dir, 'bin', 'slop-check.js'), '--version'], {

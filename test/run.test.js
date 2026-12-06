@@ -1,18 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, appendFileSync, mkdirSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, appendFileSync, mkdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { runCheck } from '../src/run.js';
 import { SlopCheckError } from '../src/git.js';
+import { makeTempDir } from './helpers.js';
 
 function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-function makeRepo() {
-  const dir = mkdtempSync(join(tmpdir(), 'slop-check-run-'));
+function makeRepo(t) {
+  const dir = makeTempDir(t, 'slop-check-run-');
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'config', 'user.name', 'Test');
   git(dir, 'config', 'user.email', 'test@example.com');
@@ -33,8 +33,8 @@ function ruleIds(result) {
   return result.findings.map((finding) => finding.rule);
 }
 
-test('branch mode finds only lines added on the branch', () => {
-  const dir = makeRepo();
+test('branch mode finds only lines added on the branch', (t) => {
+  const dir = makeRepo(t);
   commitFile(dir, 'old.js', 'debugger;\n');
   git(dir, 'checkout', '-q', '-b', 'feature');
   commitFile(dir, 'new.js', 'const b = 2;\ndebugger;\n');
@@ -45,37 +45,37 @@ test('branch mode finds only lines added on the branch', () => {
   assert.equal(result.addedLines, 2);
 });
 
-test('branch mode includes uncommitted changes to tracked files', () => {
-  const dir = makeRepo();
+test('branch mode includes uncommitted changes to tracked files', (t) => {
+  const dir = makeRepo(t);
   git(dir, 'checkout', '-q', '-b', 'feature');
   appendFileSync(join(dir, 'clean.js'), 'debugger;\n');
   assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch' })), ['debug-leftover']);
 });
 
-test('on main with no changes there is nothing to check', () => {
-  const dir = makeRepo();
+test('on main with no changes there is nothing to check', (t) => {
+  const dir = makeRepo(t);
   const result = runCheck({ cwd: dir, mode: 'branch' });
   assert.equal(result.base, null);
   assert.equal(result.addedLines, 0);
   assert.equal(result.score, 0);
 });
 
-test('on main, uncommitted changes are checked against HEAD', () => {
-  const dir = makeRepo();
+test('on main, uncommitted changes are checked against HEAD', (t) => {
+  const dir = makeRepo(t);
   appendFileSync(join(dir, 'clean.js'), 'debugger;\n');
   assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch' })), ['debug-leftover']);
 });
 
-test('staged mode ignores unstaged edits', () => {
-  const dir = makeRepo();
+test('staged mode ignores unstaged edits', (t) => {
+  const dir = makeRepo(t);
   writeFileSync(join(dir, 'staged.js'), 'debugger;\n');
   git(dir, 'add', 'staged.js');
   appendFileSync(join(dir, 'clean.js'), '// Let me check this\n');
   assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'staged' })), ['debug-leftover']);
 });
 
-test('all mode scans every tracked file', () => {
-  const dir = makeRepo();
+test('all mode scans every tracked file', (t) => {
+  const dir = makeRepo(t);
   commitFile(dir, 'old.js', 'debugger;\n');
   const result = runCheck({ cwd: dir, mode: 'all' });
   assert.deepEqual(ruleIds(result), ['debug-leftover']);
@@ -83,8 +83,8 @@ test('all mode scans every tracked file', () => {
   assert.equal(result.base, null);
 });
 
-test('commit messages are checked in branch mode', () => {
-  const dir = makeRepo();
+test('commit messages are checked in branch mode', (t) => {
+  const dir = makeRepo(t);
   git(dir, 'checkout', '-q', '-b', 'feature');
   commitFile(dir, 'b.js', 'const b = 2;\n', 'feat: supercharge b');
   const result = runCheck({ cwd: dir, mode: 'branch' });
@@ -93,8 +93,8 @@ test('commit messages are checked in branch mode', () => {
   assert.equal(result.findings[0].commit.length, 7);
 });
 
-test('ignored and unknown files do not count', () => {
-  const dir = makeRepo();
+test('ignored and unknown files do not count', (t) => {
+  const dir = makeRepo(t);
   git(dir, 'checkout', '-q', '-b', 'feature');
   mkdirSync(join(dir, 'node_modules'));
   writeFileSync(join(dir, 'node_modules', 'x.js'), 'debugger;\n');
@@ -107,16 +107,16 @@ test('ignored and unknown files do not count', () => {
   assert.deepEqual(result.findings, []);
 });
 
-test('config passed in is used', () => {
-  const dir = makeRepo();
+test('config passed in is used', (t) => {
+  const dir = makeRepo(t);
   git(dir, 'checkout', '-q', '-b', 'feature');
   commitFile(dir, 'b.js', 'debugger;\n');
   const config = { rules: { 'debug-leftover': 'off' }, ignore: [], maxScore: null, warnings: [] };
   assert.deepEqual(runCheck({ cwd: dir, mode: 'branch', config }).findings, []);
 });
 
-test('a renamed file with a space in its new name reports the new path', () => {
-  const dir = makeRepo();
+test('a renamed file with a space in its new name reports the new path', (t) => {
+  const dir = makeRepo(t);
   git(dir, 'checkout', '-q', '-b', 'feature');
   git(dir, 'mv', 'clean.js', 'new name.js');
   appendFileSync(join(dir, 'new name.js'), 'debugger;\n');
@@ -125,24 +125,24 @@ test('a renamed file with a space in its new name reports the new path', () => {
   assert.deepEqual(runCheck({ cwd: dir, mode: 'branch' }).findings.map((f) => f.file), ['new name.js']);
 });
 
-test('a base commit missing from the clone names fetch-depth', () => {
-  const dir = makeRepo();
+test('a base commit missing from the clone names fetch-depth', (t) => {
+  const dir = makeRepo(t);
   assert.throws(
     () => runCheck({ cwd: dir, mode: 'branch', baseSha: 'deadbeef'.repeat(5) }),
     (error) => error instanceof SlopCheckError && /fetch-depth: 0/.test(error.message),
   );
 });
 
-test('outside a git repository it throws a readable error', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'slop-check-nogit-'));
+test('outside a git repository it throws a readable error', (t) => {
+  const dir = makeTempDir(t, 'slop-check-nogit-');
   assert.throws(
     () => runCheck({ cwd: dir, mode: 'branch' }),
     (error) => error instanceof SlopCheckError && error.message === 'not inside a git repository',
   );
 });
 
-test('a repository with no commits throws a readable error', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'slop-check-empty-'));
+test('a repository with no commits throws a readable error', (t) => {
+  const dir = makeTempDir(t, 'slop-check-empty-');
   git(dir, 'init', '-q', '-b', 'main');
   assert.throws(
     () => runCheck({ cwd: dir, mode: 'branch' }),
@@ -150,8 +150,8 @@ test('a repository with no commits throws a readable error', () => {
   );
 });
 
-test('all mode skips tracked directories such as submodules or symlinks', () => {
-  const dir = makeRepo();
+test('all mode skips tracked directories such as submodules or symlinks', (t) => {
+  const dir = makeRepo(t);
   mkdirSync(join(dir, 'real'));
   writeFileSync(join(dir, 'real', 'x.txt'), 'x\n');
   symlinkSync('real', join(dir, 'linked.js'));
@@ -160,8 +160,8 @@ test('all mode skips tracked directories such as submodules or symlinks', () => 
   assert.doesNotThrow(() => runCheck({ cwd: dir, mode: 'all' }));
 });
 
-test('renamed files are not treated as new even when diff.renames is off', () => {
-  const dir = makeRepo();
+test('renamed files are not treated as new even when diff.renames is off', (t) => {
+  const dir = makeRepo(t);
   commitFile(dir, 'old.js', 'debugger;\n');
   git(dir, 'config', 'diff.renames', 'false');
   git(dir, 'checkout', '-q', '-b', 'feature');
@@ -170,15 +170,15 @@ test('renamed files are not treated as new even when diff.renames is off', () =>
   assert.deepEqual(runCheck({ cwd: dir, mode: 'branch' }).findings, []);
 });
 
-test('a shallow clone gets a hint about fetching full history', () => {
-  const origin = makeRepo();
+test('a shallow clone gets a hint about fetching full history', (t) => {
+  const origin = makeRepo(t);
   commitFile(origin, 'b.js', 'const b = 2;\n');
   git(origin, 'checkout', '-q', '-b', 'feature');
   commitFile(origin, 'c.js', 'const c = 3;\n');
   commitFile(origin, 'd.js', 'const d = 4;\n');
   git(origin, 'checkout', '-q', 'main');
   commitFile(origin, 'e.js', 'const e = 5;\n');
-  const clone = mkdtempSync(join(tmpdir(), 'slop-check-shallow-'));
+  const clone = makeTempDir(t, 'slop-check-shallow-');
   git(clone, 'clone', '-q', '--depth', '1', '--no-single-branch', `file://${origin}`, 'repo');
   const repo = join(clone, 'repo');
   git(repo, 'checkout', '-q', 'feature');
@@ -188,16 +188,16 @@ test('a shallow clone gets a hint about fetching full history', () => {
   );
 });
 
-test('staged mode works in a repo with no commits yet', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'slop-check-first-'));
+test('staged mode works in a repo with no commits yet', (t) => {
+  const dir = makeTempDir(t, 'slop-check-first-');
   git(dir, 'init', '-q', '-b', 'main');
   writeFileSync(join(dir, 'a.js'), 'debugger;\n');
   git(dir, 'add', 'a.js');
   assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'staged' })), ['debug-leftover']);
 });
 
-test('branch mode flags empty Go if err != nil block and ignores handled errors', () => {
-  const dir = makeRepo();
+test('branch mode flags empty Go if err != nil block and ignores handled errors', (t) => {
+  const dir = makeRepo(t);
   git(dir, 'checkout', '-q', '-b', 'feature');
   commitFile(
     dir,
