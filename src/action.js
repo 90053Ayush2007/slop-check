@@ -15,6 +15,7 @@ const ZERO_SHA = '0'.repeat(40);
 const MAX_REPORT_LENGTH = 60000;
 // GitHub shows at most 10 warning annotations per step.
 const MAX_ANNOTATIONS = 10;
+const API_TIMEOUT_MS = 10000;
 
 function readInputs(env) {
   const maxScoreText = (env['INPUT_MAX-SCORE'] || '').trim();
@@ -141,7 +142,7 @@ async function upsertComment(env, inputs, prNumber, body, fetchFn) {
       throw new Error('Invalid or repeated comment pagination link');
     }
     visited.add(url.href);
-    const list = await fetchFn(url.href, { headers });
+    const list = await fetchFn(url.href, { headers, signal: AbortSignal.timeout(API_TIMEOUT_MS) });
     if (!list.ok) {
       return list.status;
     }
@@ -158,7 +159,9 @@ async function upsertComment(env, inputs, prNumber, body, fetchFn) {
   const request = existing
     ? { url: `${api}/issues/comments/${existing.id}`, method: 'PATCH' }
     : { url: `${api}/issues/${prNumber}/comments`, method: 'POST' };
-  const response = await fetchFn(request.url, { method: request.method, headers, body: JSON.stringify({ body }) });
+  const response = await fetchFn(request.url, {
+    method: request.method, headers, body: JSON.stringify({ body }), signal: AbortSignal.timeout(API_TIMEOUT_MS),
+  });
   return response.ok ? null : response.status;
 }
 

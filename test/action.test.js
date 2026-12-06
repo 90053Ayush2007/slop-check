@@ -37,7 +37,7 @@ function setup({ eventName = 'pull_request', event, inputs = {} } = {}) {
 function fakeFetch(responses) {
   const calls = [];
   const fetchFn = async (url, options = {}) => {
-    calls.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
+    calls.push({ url, signal: options.signal, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
     const next = responses.shift() || { status: 200, json: [] };
     return { ok: next.status < 300, status: next.status, headers: { get: () => next.link || null }, json: async () => next.json };
   };
@@ -98,6 +98,15 @@ test('a 403 on the comment warns and does not fail', async () => {
     process.stdout.write = write;
   }
   assert.ok(lines.join('').includes('::warning::'));
+});
+
+test('a timed-out comment request warns and keeps the summary', async () => {
+  const { repo, env } = setup();
+  const fetchFn = async () => { throw new DOMException('Request timed out', 'AbortError'); };
+  const { output, result } = await captureStdout(() => runAction({ env, fetchFn, cwd: repo }));
+  assert.equal(result.failed, false);
+  assert.match(output, /::warning::.*Request timed out/);
+  assert.match(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), /Slop score: 25/);
 });
 
 test('comment: false makes no requests', async () => {
@@ -229,6 +238,8 @@ for (const scenario of ['found', 'missing', 'rate limited', 'foreign host', 'cyc
     if (['found', 'repository id path'].includes(scenario)) expected.push(['PATCH', `${env.GITHUB_API_URL}/repos/someone/app/issues/comments/42`]);
     if (scenario === 'missing') expected.push(['POST', first.split('?')[0]]);
     assert.deepEqual(calls.map(({ method, url }) => [method, url]), expected);
+    assert.ok(calls.every(({ signal }) => signal instanceof AbortSignal));
+    assert.equal(new Set(calls.map(({ signal }) => signal)).size, calls.length);
   });
 }
 
