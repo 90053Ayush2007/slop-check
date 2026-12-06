@@ -1,0 +1,53 @@
+name: release
+
+# Publishing a GitHub release publishes the same version to npm through npm
+# trusted publishing, so no npm token is stored in this repo.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    # A prerelease must not become the npm `latest` or move the major tag.
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check the tag matches package.json
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION="v$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "::error::Release tag $TAG does not match package.json version $VERSION."
+            exit 1
+          fi
+      - run: node --test
+      - run: npm publish
+
+  move-major-tag:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      # Users pin `tisankanj/slop-check@v1`, so v1 must follow the newest v1.x.y.
+      - name: Point the major tag at this release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          MAJOR="${TAG%%.*}"
+          git tag -f "$MAJOR"
+          git push -f origin "refs/tags/$MAJOR"

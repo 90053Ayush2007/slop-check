@@ -72,3 +72,10 @@ way.
 Keep each pull request to one change. CI runs the tests on Node 20, 24 and 26
 and runs slop-check on your diff with `max-score: 0`, so your change has to pass
 its own tool.
+
+## Releases
+
+Merged changes reach npm with the next release, not on every merge. To release,
+the maintainer bumps the version in `package.json` and publishes a GitHub release
+named `vX.Y.Z`. The [release workflow](.github/workflows/release.yml) then runs
+the tests, publishes that version to npm with provenance, and moves the `v1` tag.
