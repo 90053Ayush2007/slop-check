@@ -245,6 +245,7 @@ Thank you to everyone who has made slop-check better.
 | <img src="https://avatars.githubusercontent.com/u/41672065?s=40&v=4" width="40" height="40" alt="" /> | [Haseem Ajaz](https://github.com/haseemajaz) | An unexpected crash now exits 2 and keeps its stack trace ([#17](https://github.com/tisankanj/slop-check/pull/17)) |
 | <img src="https://avatars.githubusercontent.com/u/230871912?s=40&v=4" width="40" height="40" alt="" /> | [Subhash](https://github.com/kr-subh) | A timeout on every GitHub API call the Action makes ([#18](https://github.com/tisankanj/slop-check/pull/18)) |
 | <img src="https://avatars.githubusercontent.com/u/192812176?s=40&v=4" width="40" height="40" alt="" /> | [Prakash Chand Jain](https://github.com/Prakash-codeMaker) | Support for the pre-commit framework ([#20](https://github.com/tisankanj/slop-check/pull/20)) |
+| <img src="https://avatars.githubusercontent.com/u/285746894?s=40&v=4" width="40" height="40" alt="" /> | [JELLY](https://github.com/chenxiaokeng666-prog) | Tests now remove the temporary git repos they create ([#26](https://github.com/tisankanj/slop-check/pull/26)) |
 
 Want your name here? Pick up a [good first issue](https://github.com/tisankanj/slop-check/labels/good%20first%20issue).
 
