@@ -1,0 +1,6 @@
+- id: slop-check
+  name: slop-check
+  description: Catch AI slop in your staged changes.
+  entry: slop-check --staged
+  language: node
+  pass_filenames: false
