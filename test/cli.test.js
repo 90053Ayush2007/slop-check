@@ -85,6 +85,14 @@ test('--staged and --all together exit 2', (t) => {
   assert.equal(run(makeDirtyBranch(t), ['--staged', '--all']).code, 2);
 });
 
+test('--staged or --all with a base argument exit 2', (t) => {
+  for (const flag of ['--staged', '--all']) {
+    const { code, stderr } = run(makeDirtyBranch(t), [flag, 'develop']);
+    assert.equal(code, 2);
+    assert.equal(stderr, 'slop-check: a base only works without --staged or --all\n');
+  }
+});
+
 test('maxScore from config is used and the flag wins', (t) => {
   const dir = makeDirtyBranch(t);
   writeFileSync(join(dir, '.slopcheckrc.json'), '{ "maxScore": 10 }');

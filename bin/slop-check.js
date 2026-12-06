@@ -105,6 +105,9 @@ function main() {
   if (flags.staged && flags.all) {
     throw new SlopCheckError('use --staged or --all, not both');
   }
+  if ((flags.staged || flags.all) && parsed.positionals.length > 0) {
+    throw new SlopCheckError('a base only works without --staged or --all');
+  }
   if (parsed.positionals.length > 1) {
     throw new SlopCheckError('give at most one base. Run slop-check --help.');
   }
