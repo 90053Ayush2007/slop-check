@@ -183,6 +183,20 @@ skip that line.
 npx --yes @tisankan/slop-check --staged --max-score 30
 ```
 
+## pre-commit
+
+To use slop-check with the [pre-commit](https://pre-commit.com) framework, add this to `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/tisankanj/slop-check
+    rev: v1.1.0
+    hooks:
+      - id: slop-check
+```
+
+The hook checks the staged diff itself, so it does not need filenames passed by pre-commit.
+
 ## All options
 
 ```text
