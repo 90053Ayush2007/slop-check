@@ -3,6 +3,7 @@
 [![slop score](https://img.shields.io/badge/slop_score-0-brightgreen)](https://github.com/tisankanj/slop-check)
 [![ci](https://github.com/tisankanj/slop-check/actions/workflows/ci.yml/badge.svg)](https://github.com/tisankanj/slop-check/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@tisankan/slop-check)](https://www.npmjs.com/package/@tisankan/slop-check)
+[![marketplace](https://img.shields.io/badge/marketplace-slop--check-blue?logo=github)](https://github.com/marketplace/actions/slop-check)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 **Catch AI slop in your diff before your reviewer does.**
@@ -110,7 +111,8 @@ jobs:
 ```
 
 The action writes the report to the job summary, prints inline annotations on
-the diff, and keeps one comment on the pull request up to date.
+the diff, and keeps one comment on the pull request up to date. It is also listed
+on the [GitHub Marketplace](https://github.com/marketplace/actions/slop-check).
 
 | Input | Default | What it does |
 | --- | --- | --- |
