@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { matchGlob, loadConfig, enabledRules, isIgnored } from '../src/config.js';
+import { makeTempDir } from './helpers.js';
 
-function dirWithConfig(content) {
-  const dir = mkdtempSync(join(tmpdir(), 'slop-check-config-'));
+function dirWithConfig(t, content) {
+  const dir = makeTempDir(t, 'slop-check-config-');
   if (content !== undefined) {
     writeFileSync(join(dir, '.slopcheckrc.json'), content);
   }
@@ -31,16 +31,16 @@ test('dots and other characters are literal', () => {
   assert.equal(matchGlob('a+b.js', 'a+b.js'), true);
 });
 
-test('no config file gives defaults', () => {
-  const config = loadConfig(dirWithConfig());
+test('no config file gives defaults', (t) => {
+  const config = loadConfig(dirWithConfig(t));
   assert.deepEqual(config, { rules: {}, ignore: [], maxScore: null, warnings: [] });
   assert.ok(enabledRules(config).has('empty-catch'));
   assert.ok(!enabledRules(config).has('em-dash'));
   assert.ok(!enabledRules(config).has('ai-attribution'));
 });
 
-test('config turns rules on and off and warns about unknown ones', () => {
-  const config = loadConfig(dirWithConfig('{ "rules": { "buzzword": "off", "em-dash": "on", "nope": "off" } }'));
+test('config turns rules on and off and warns about unknown ones', (t) => {
+  const config = loadConfig(dirWithConfig(t, '{ "rules": { "buzzword": "off", "em-dash": "on", "nope": "off" } }'));
   const enabled = enabledRules(config);
   assert.ok(!enabled.has('buzzword'));
   assert.ok(enabled.has('em-dash'));
@@ -48,49 +48,49 @@ test('config turns rules on and off and warns about unknown ones', () => {
   assert.match(config.warnings[0], /unknown rule "nope"/);
 });
 
-test('config reads ignore and maxScore', () => {
-  const config = loadConfig(dirWithConfig('{ "ignore": ["docs/**"], "maxScore": 30 }'));
+test('config reads ignore and maxScore', (t) => {
+  const config = loadConfig(dirWithConfig(t, '{ "ignore": ["docs/**"], "maxScore": 30 }'));
   assert.deepEqual(config.ignore, ['docs/**']);
   assert.equal(config.maxScore, 30);
   assert.equal(isIgnored('docs/a.md', config), true);
 });
 
-test('invalid JSON gives a warning instead of throwing', () => {
-  const config = loadConfig(dirWithConfig('{ nope'));
+test('invalid JSON gives a warning instead of throwing', (t) => {
+  const config = loadConfig(dirWithConfig(t, '{ nope'));
   assert.equal(config.warnings.length, 1);
   assert.match(config.warnings[0], /\.slopcheckrc\.json/);
   assert.deepEqual(config.rules, {});
 });
 
-test('wrong value types give warnings', () => {
-  const config = loadConfig(dirWithConfig('{ "rules": { "em-dash": "maybe" }, "ignore": "docs", "maxScore": "high" }'));
+test('wrong value types give warnings', (t) => {
+  const config = loadConfig(dirWithConfig(t, '{ "rules": { "em-dash": "maybe" }, "ignore": "docs", "maxScore": "high" }'));
   assert.equal(config.warnings.length, 3);
   assert.deepEqual(config.ignore, []);
   assert.equal(config.maxScore, null);
 });
 
-test('default ignores cover dependencies, builds and lockfiles', () => {
-  const config = loadConfig(dirWithConfig());
+test('default ignores cover dependencies, builds and lockfiles', (t) => {
+  const config = loadConfig(dirWithConfig(t));
   for (const path of ['node_modules/a.js', 'packages/x/node_modules/a.js', 'dist/a.js', 'package-lock.json', 'a/yarn.lock', 'app.min.js', 'a.js.map', 'vendor/x.go']) {
     assert.equal(isIgnored(path, config), true, path);
   }
   assert.equal(isIgnored('src/distance.js', config), false);
 });
 
-test('a config that is not an object gives a warning instead of crashing', () => {
-  const config = loadConfig(dirWithConfig('null'));
+test('a config that is not an object gives a warning instead of crashing', (t) => {
+  const config = loadConfig(dirWithConfig(t, 'null'));
   assert.equal(config.warnings.length, 1);
   assert.deepEqual(config.rules, {});
 });
 
-test('"rules" that is not an object gives one warning', () => {
-  const config = loadConfig(dirWithConfig('{ "rules": "off" }'));
+test('"rules" that is not an object gives one warning', (t) => {
+  const config = loadConfig(dirWithConfig(t, '{ "rules": "off" }'));
   assert.equal(config.warnings.length, 1);
   assert.match(config.warnings[0], /"rules"/);
 });
 
-test('generated files are ignored by default', () => {
-  const config = loadConfig(dirWithConfig());
+test('generated files are ignored by default', (t) => {
+  const config = loadConfig(dirWithConfig(t));
   assert.equal(isIgnored('src/client.gen.ts', config), true);
   assert.equal(isIgnored('src/api.generated.ts', config), true);
 });
