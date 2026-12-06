@@ -120,13 +120,50 @@ function buildReport(result) {
   ].join('\n');
 }
 
+// Only a personal access token can read /user. GITHUB_TOKEN is refused, and it posts as a bot.
+async function fetchTokenLogin(apiRoot, headers, fetchFn) {
+  const response = await fetchFn(`${apiRoot}/user`, { headers });
+  if (!response.ok) {
+    return null;
+  }
+  const user = await response.json();
+  return user.login || null;
+}
+
+// Anyone can start a comment with the marker, for example by quoting the report,
+// so the author decides whether it is safe to overwrite.
+async function findOwnComment(comments, getTokenLogin) {
+  for (const comment of comments) {
+    if (typeof comment.body !== 'string' || !comment.body.startsWith(MARKER)) {
+      continue;
+    }
+    if (comment.user?.type === 'Bot') {
+      return comment;
+    }
+    const login = await getTokenLogin();
+    if (login && comment.user?.login === login) {
+      return comment;
+    }
+  }
+  return undefined;
+}
+
 async function upsertComment(env, inputs, prNumber, body, fetchFn) {
-  const api = `${env.GITHUB_API_URL || 'https://api.github.com'}/repos/${env.GITHUB_REPOSITORY}`;
+  const apiRoot = env.GITHUB_API_URL || 'https://api.github.com';
+  const api = `${apiRoot}/repos/${env.GITHUB_REPOSITORY}`;
   const headers = {
     Authorization: `Bearer ${inputs.token}`,
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
     'User-Agent': 'slop-check',
+  };
+
+  let tokenLogin;
+  const getTokenLogin = async () => {
+    if (tokenLogin === undefined) {
+      tokenLogin = await fetchTokenLogin(apiRoot, headers, fetchFn);
+    }
+    return tokenLogin;
   };
 
   const commentsUrl = `${api}/issues/${prNumber}/comments?per_page=100`;
@@ -147,7 +184,7 @@ async function upsertComment(env, inputs, prNumber, body, fetchFn) {
       return list.status;
     }
     const comments = await list.json();
-    existing = comments.find((comment) => typeof comment.body === 'string' && comment.body.startsWith(MARKER));
+    existing = await findOwnComment(comments, getTokenLogin);
     if (existing) {
       break;
     }
