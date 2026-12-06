@@ -370,3 +370,15 @@ test('formatAnnotations escapes workflow command characters and skips non-file f
     '::warning file=%3A%3Aerror%3A%3Aa%2Cb%25c%0D%0A.js,line=4,title=rule%3Aa%2Cb%25c::100%25 bad%0D%0Anext line: ok, fine',
   ]);
 });
+
+test('the token login request also has a timeout', async () => {
+  const { repo, env } = setup();
+  const { calls, fetchFn } = fakeFetch([
+    { status: 200, json: [human] },
+    { status: 403, json: {} },
+    { status: 201, json: {} },
+  ]);
+  await quietly(() => runAction({ env, fetchFn, cwd: repo }));
+  const userCall = calls.find((call) => call.url.endsWith('/user'));
+  assert.ok(userCall.signal instanceof AbortSignal);
+});

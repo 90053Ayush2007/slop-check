@@ -122,7 +122,7 @@ function buildReport(result) {
 
 // Only a personal access token can read /user. GITHUB_TOKEN is refused, and it posts as a bot.
 async function fetchTokenLogin(apiRoot, headers, fetchFn) {
-  const response = await fetchFn(`${apiRoot}/user`, { headers });
+  const response = await fetchFn(`${apiRoot}/user`, { headers, signal: AbortSignal.timeout(API_TIMEOUT_MS) });
   if (!response.ok) {
     return null;
   }
